@@ -57,7 +57,6 @@ export default function Home() {
   const activeKey = selectedPeriod || currentKey;
   const activeEntries = entries.filter((entry) => periodKey(entry.date, period) === activeKey);
   const totals: [number, number] = [sumPoints(activeEntries, 0), sumPoints(activeEntries, 1)];
-  const allTotals: [number, number] = [sumPoints(entries, 0), sumPoints(entries, 1)];
   const difference = Math.abs(totals[0] - totals[1]);
   const leader = totals[0] === totals[1] ? null : totals[0] > totals[1] ? 0 : 1;
   const chartGroups = [...groups].slice(0, 8).reverse();
