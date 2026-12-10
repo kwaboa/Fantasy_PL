@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { INITIAL_STATE, type SavedState, type DrinkPurchase } from "@/lib/initial-state";
 import {
   groupEntries,
   monthlyDebts,
@@ -20,17 +22,6 @@ const today = () => {
 const number = (value: number) => new Intl.NumberFormat("nb-NO").format(value);
 const monthName = (key: string) => periodLabel(key, "month");
 
-type DrinkPurchase = {
-  id: string;
-  monthKey: string;
-  boughtBy: 0 | 1;
-  forPerson: 0 | 1;
-  item: string;
-  quantity: number;
-  date: string;
-  note: string;
-};
-type SavedState = { entries: PointEntry[]; names: [string, string]; purchases?: DrinkPurchase[] };
 type Tab = "points" | "debts" | "drinks";
 
 function newId() {
@@ -50,6 +41,10 @@ export default function Home() {
   const [note, setNote] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState("Kobler til…");
+  const lastCloudUpdate = useRef<string | null>(null);
+  const skipNextSave = useRef(false);
+  const saveInProgress = useRef(false);
   const [showAll, setShowAll] = useState(false);
   const [drinkMonth, setDrinkMonth] = useState(today().slice(0, 7));
   const [drinkBuyer, setDrinkBuyer] = useState<0 | 1>(0);
@@ -60,29 +55,94 @@ export default function Home() {
   const [drinkNote, setDrinkNote] = useState("");
   const [editingDrinkId, setEditingDrinkId] = useState<string | null>(null);
 
-  useEffect(() => {
+  function applySavedState(saved: SavedState) {
+    setEntries(Array.isArray(saved.entries) ? saved.entries : []);
+    const loadedNames = Array.isArray(saved.names) && saved.names.length === 2 ? [...saved.names] as [string, string] : DEFAULT_NAMES;
+    if (loadedNames[0] === "Person 1") loadedNames[0] = DEFAULT_NAMES[0];
+    if (loadedNames[1] === "Person 2") loadedNames[1] = DEFAULT_NAMES[1];
+    setNames(loadedNames);
+    setPurchases(Array.isArray(saved.purchases) ? saved.purchases : []);
+  }
+
+  function loadLocalState(): SavedState {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as SavedState;
-        if (Array.isArray(parsed.entries)) setEntries(parsed.entries);
-        if (Array.isArray(parsed.names) && parsed.names.length === 2) {
-          const savedNames = [...parsed.names] as [string, string];
-          if (savedNames[0] === "Person 1") savedNames[0] = DEFAULT_NAMES[0];
-          if (savedNames[1] === "Person 2") savedNames[1] = DEFAULT_NAMES[1];
-          setNames(savedNames);
-        }
-        if (Array.isArray(parsed.purchases)) setPurchases(parsed.purchases);
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SavedState;
+        return { entries: Array.isArray(parsed.entries) ? parsed.entries : [], names: Array.isArray(parsed.names) && parsed.names.length === 2 ? parsed.names : DEFAULT_NAMES, purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [] };
       }
-    } catch {
-      // Ignore invalid local data and start with an empty list.
+    } catch { /* Ignore invalid local data. */ }
+    return INITIAL_STATE;
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function initialise() {
+      if (!supabase) {
+        if (!cancelled) { applySavedState(loadLocalState()); setSyncStatus("Kun lokal lagring – mangler Supabase-innstillinger"); setReady(true); }
+        return;
+      }
+      try {
+        const { data, error } = await supabase.from("app_state").select("data, updated_at").eq("id", "main").maybeSingle();
+        if (error) throw error;
+        let shared = data;
+        if (!shared) {
+          const { data: inserted, error: insertError } = await supabase.from("app_state").insert({ id: "main", data: INITIAL_STATE }).select("data, updated_at").single();
+          if (insertError) {
+            const { data: existing, error: retryError } = await supabase.from("app_state").select("data, updated_at").eq("id", "main").single();
+            if (retryError) throw insertError;
+            shared = existing;
+          } else shared = inserted;
+        }
+        if (cancelled) return;
+        applySavedState(shared.data as SavedState);
+        lastCloudUpdate.current = shared.updated_at;
+        setSyncStatus("Delt data · synkronisert");
+      } catch (error) {
+        console.error("Supabase initialisation failed:", error);
+        if (!cancelled) { applySavedState(loadLocalState()); setSyncStatus("Tilkoblingsfeil – lokale data vises"); }
+      }
+      if (!cancelled) setReady(true);
     }
-    setReady(true);
+    void initialise();
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
-    if (ready) localStorage.setItem(STORAGE_KEY, JSON.stringify({ entries, names, purchases }));
+    if (!ready) return;
+    const state: SavedState = { entries, names, purchases };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (skipNextSave.current) { skipNextSave.current = false; return; }
+    if (!supabase) return;
+    setSyncStatus("Lagrer…");
+    const timer = window.setTimeout(async () => {
+      saveInProgress.current = true;
+      try {
+        const { data, error } = await supabase.from("app_state").upsert({ id: "main", data: state }).select("updated_at").single();
+        if (error) throw error;
+        lastCloudUpdate.current = data.updated_at;
+        setSyncStatus("Delt data · synkronisert");
+      } catch (error) {
+        console.error("Supabase save failed:", error);
+        setSyncStatus("Kunne ikke lagre til skyen");
+      } finally { saveInProgress.current = false; }
+    }, 650);
+    return () => window.clearTimeout(timer);
   }, [entries, names, purchases, ready]);
+
+  useEffect(() => {
+    if (!ready || !supabase) return;
+    const timer = window.setInterval(async () => {
+      if (saveInProgress.current) return;
+      const { data, error } = await supabase.from("app_state").select("data, updated_at").eq("id", "main").single();
+      if (error || !data || !data.updated_at || data.updated_at === lastCloudUpdate.current) return;
+      skipNextSave.current = true;
+      applySavedState(data.data as SavedState);
+      lastCloudUpdate.current = data.updated_at;
+      setSyncStatus("Delt data · synkronisert");
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [ready]);
 
   const groups = useMemo(() => groupEntries(entries, period), [entries, period]);
   const debts = useMemo(() => monthlyDebts(entries), [entries]);
@@ -225,7 +285,7 @@ export default function Home() {
         <header className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-blue-700 shadow-sm">
-              <span className="h-2 w-2 rounded-full bg-blue-600" /> Fantasy Premier League
+              <span className="h-2 w-2 rounded-full bg-blue-600" /> Fantasy Premier League <span className="ml-1 normal-case tracking-normal text-slate-400">· {syncStatus}</span>
             </div>
             <h1 className="text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Poengkampen</h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500 sm:text-base">
@@ -412,7 +472,7 @@ export default function Home() {
         )}
 
         <footer className="px-2 py-6 text-center text-xs text-slate-400">
-          Poeng og drikkekjøp lagres kun i denne nettleseren. Last ned en sikkerhetskopi for å ta vare på dataene.
+          Poeng og drikkekjøp deles mellom alle som bruker lenken. Alle med tilgang kan registrere, endre og slette data. Last ned en sikkerhetskopi ved behov.
         </footer>
       </div>
     </main>
