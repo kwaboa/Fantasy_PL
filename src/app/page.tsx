@@ -80,18 +80,19 @@ export default function Home() {
   useEffect(() => {
     let cancelled = false;
     async function initialise() {
-      if (!supabase) {
+      const client = supabase;
+      if (!client) {
         if (!cancelled) { applySavedState(loadLocalState()); setSyncStatus("Kun lokal lagring – mangler Supabase-innstillinger"); setReady(true); }
         return;
       }
       try {
-        const { data, error } = await supabase.from("app_state").select("data, updated_at").eq("id", "main").maybeSingle();
+        const { data, error } = await client.from("app_state").select("data, updated_at").eq("id", "main").maybeSingle();
         if (error) throw error;
         let shared = data;
         if (!shared) {
-          const { data: inserted, error: insertError } = await supabase.from("app_state").insert({ id: "main", data: INITIAL_STATE }).select("data, updated_at").single();
+          const { data: inserted, error: insertError } = await client.from("app_state").insert({ id: "main", data: INITIAL_STATE }).select("data, updated_at").single();
           if (insertError) {
-            const { data: existing, error: retryError } = await supabase.from("app_state").select("data, updated_at").eq("id", "main").single();
+            const { data: existing, error: retryError } = await client.from("app_state").select("data, updated_at").eq("id", "main").single();
             if (retryError) throw insertError;
             shared = existing;
           } else shared = inserted;
