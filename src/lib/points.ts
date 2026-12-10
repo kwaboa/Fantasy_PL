@@ -56,3 +56,19 @@ export function groupEntries(entries: PointEntry[], period: Period) {
   }
   return [...groups.values()].sort((a, b) => b.key.localeCompare(a.key));
 }
+
+export type MonthlyDebt = {
+  key: string;
+  totals: [number, number];
+  debtor: 0 | 1 | null;
+  creditor: 0 | 1 | null;
+};
+
+export function monthlyDebts(entries: PointEntry[]): MonthlyDebt[] {
+  return groupEntries(entries, "month").map((group) => ({
+    key: group.key,
+    totals: group.totals,
+    debtor: group.totals[0] === group.totals[1] ? null : group.totals[0] < group.totals[1] ? 0 : 1,
+    creditor: group.totals[0] === group.totals[1] ? null : group.totals[0] > group.totals[1] ? 0 : 1,
+  }));
+}
