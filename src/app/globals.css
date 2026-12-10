@@ -77,3 +77,33 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   .segmented { width: 100%; }
   .segment, .segment-active { flex: 1; }
 }
+
+.nav-tab {
+  min-height: 42px;
+  border: 1px solid #e2e8f0;
+  border-radius: 11px;
+  background: #fff;
+  padding: 0 16px;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 700;
+}
+.nav-tab:hover { background: #f8fafc; color: #1e293b; }
+.nav-tab-active {
+  border-color: #245fba;
+  background: #245fba;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(36, 95, 186, .18);
+}
+.status-paid, .status-due {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.status-paid { background: #ecfdf5; color: #047857; }
+.status-due { background: #fff7ed; color: #c2410c; }
