@@ -25,3 +25,17 @@ test("totals and grouped totals are calculated per person", () => {
   const months = groupEntries(entries, "month");
   assert.deepEqual(months.find((item) => item.key === "2026-01")?.totals, [5, 0]);
 });
+
+test("monthly debt goes to the person with the most points; ties create no debt", async () => {
+  const { monthlyDebts } = await import("./points");
+  const debts = monthlyDebts(entries);
+  const january = debts.find((item) => item.key === "2026-01");
+  assert.equal(january?.debtor, 1);
+  assert.equal(january?.creditor, 0);
+  const tied = monthlyDebts([
+    { id: "a", person: 0, points: 12, date: "2026-03-01", note: "" },
+    { id: "b", person: 1, points: 12, date: "2026-03-02", note: "" },
+  ]);
+  assert.equal(tied[0].debtor, null);
+  assert.equal(tied[0].creditor, null);
+});
