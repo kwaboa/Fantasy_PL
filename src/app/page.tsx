@@ -45,6 +45,8 @@ export default function Home() {
   const lastCloudUpdate = useRef<string | null>(null);
   const skipNextSave = useRef(false);
   const saveInProgress = useRef(false);
+  const localChangePending = useRef(false);
+  const cloudReady = useRef(false);
   const [showAll, setShowAll] = useState(false);
   const [drinkMonth, setDrinkMonth] = useState(today().slice(0, 7));
   const [drinkBuyer, setDrinkBuyer] = useState<0 | 1>(0);
@@ -96,6 +98,7 @@ export default function Home() {
         }
         if (cancelled) return;
         applySavedState(shared.data as SavedState);
+        cloudReady.current = true;
         lastCloudUpdate.current = shared.updated_at;
         setSyncStatus("Delt data · synkronisert");
       } catch (error) {
@@ -112,8 +115,9 @@ export default function Home() {
     if (!ready) return;
     const state: SavedState = { entries, names, purchases };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    if (skipNextSave.current) { skipNextSave.current = false; return; }
-    if (!supabase) return;
+    if (skipNextSave.current) { skipNextSave.current = false; localChangePending.current = false; return; }
+    if (!supabase || !cloudReady.current) return;
+    localChangePending.current = true;
     setSyncStatus("Lagrer…");
     const timer = window.setTimeout(async () => {
       saveInProgress.current = true;
@@ -121,6 +125,7 @@ export default function Home() {
         const { data, error } = await supabase.from("app_state").upsert({ id: "main", data: state }).select("updated_at").single();
         if (error) throw error;
         lastCloudUpdate.current = data.updated_at;
+        localChangePending.current = false;
         setSyncStatus("Delt data · synkronisert");
       } catch (error) {
         console.error("Supabase save failed:", error);
@@ -131,9 +136,9 @@ export default function Home() {
   }, [entries, names, purchases, ready]);
 
   useEffect(() => {
-    if (!ready || !supabase) return;
+    if (!ready || !supabase || !cloudReady.current) return;
     const timer = window.setInterval(async () => {
-      if (saveInProgress.current) return;
+      if (saveInProgress.current || localChangePending.current) return;
       const { data, error } = await supabase.from("app_state").select("data, updated_at").eq("id", "main").single();
       if (error || !data || !data.updated_at || data.updated_at === lastCloudUpdate.current) return;
       skipNextSave.current = true;
