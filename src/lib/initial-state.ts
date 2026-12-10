@@ -82,7 +82,7 @@ export const INITIAL_STATE: SavedState = {
       "note": "Gameweek 6"
     },
     {
-      "id": "fbfd236c-5351-447b-a1c1-806add6c991f",
+      "id": "fbfd884f-5351-447b-a1c1-806add6c991f",
       "person": 0,
       "points": 61,
       "date": "2026-10-12",
