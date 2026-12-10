@@ -116,13 +116,14 @@ export default function Home() {
     const state: SavedState = { entries, names, purchases };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     if (skipNextSave.current) { skipNextSave.current = false; localChangePending.current = false; return; }
-    if (!supabase || !cloudReady.current) return;
+    const client = supabase;
+    if (!client || !cloudReady.current) return;
     localChangePending.current = true;
     setSyncStatus("Lagrer…");
     const timer = window.setTimeout(async () => {
       saveInProgress.current = true;
       try {
-        const { data, error } = await supabase.from("app_state").upsert({ id: "main", data: state }).select("updated_at").single();
+        const { data, error } = await client.from("app_state").upsert({ id: "main", data: state }).select("updated_at").single();
         if (error) throw error;
         lastCloudUpdate.current = data.updated_at;
         localChangePending.current = false;
@@ -136,10 +137,11 @@ export default function Home() {
   }, [entries, names, purchases, ready]);
 
   useEffect(() => {
-    if (!ready || !supabase || !cloudReady.current) return;
+    const client = supabase;
+    if (!ready || !client || !cloudReady.current) return;
     const timer = window.setInterval(async () => {
       if (saveInProgress.current || localChangePending.current) return;
-      const { data, error } = await supabase.from("app_state").select("data, updated_at").eq("id", "main").single();
+      const { data, error } = await client.from("app_state").select("data, updated_at").eq("id", "main").single();
       if (error || !data || !data.updated_at || data.updated_at === lastCloudUpdate.current) return;
       skipNextSave.current = true;
       applySavedState(data.data as SavedState);
